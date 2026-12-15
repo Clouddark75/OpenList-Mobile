@@ -31,15 +31,19 @@ if [ -d ../openlistlib ]; then
     cd ../openlistlib
 else
     echo "Searching for bindable package directory..."
-    cd ..
+    cd ../
 
     if [ -d openlistlib ]; then
+        echo "Found openlistlib in current directory"
         cd openlistlib
     elif [ -d cmd/openlistlib ]; then
+        echo "Found openlistlib in cmd directory"
         cd cmd/openlistlib
     else
         echo "Error: Cannot find openlistlib directory"
+        echo "Current directory: $(pwd)"
         ls -la
+        find . -name "*.go" -type f | head -10
         exit 1
     fi
 fi
@@ -47,8 +51,9 @@ fi
 echo "Current directory: $(pwd)"
 echo "Building OpenList for Android..."
 
+# Check for Go source files
 if ! compgen -G "*.go" > /dev/null; then
-    echo "Error: No Go files found in bindable directory"
+    echo "Error: No Go files found in current directory"
     ls -la
     exit 1
 fi
@@ -57,14 +62,12 @@ fi
 if [[ "${1:-}" == "debug" ]]; then
     gomobile bind \
         -ldflags "$ldflags" \
-        -glflags="-mod=mod" \
         -v \
         -androidapi 19 \
         -target="android/arm64"
 else
     gomobile bind \
         -ldflags "$ldflags" \
-        -glflags="-mod=mod" \
         -v \
         -androidapi 19
 fi
@@ -78,7 +81,7 @@ aar_files=(./*.aar)
 jar_files=(./*.jar)
 
 if (( ${#aar_files[@]} == 0 )); then
-    echo "Error: gomobile completed without generating an AAR file"
+    echo "Error: gomobile did not generate an AAR file"
     exit 1
 fi
 
