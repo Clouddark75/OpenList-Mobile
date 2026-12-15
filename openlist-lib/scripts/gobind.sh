@@ -1,4 +1,6 @@
+
 #!/bin/bash
+set -euo pipefail
 
 # Build version information
 builtAt="${OPENLIST_BUILT_AT:-$(date +'%F %T %z')}"
@@ -21,32 +23,23 @@ ldflags="$ldflags -X 'github.com/OpenListTeam/OpenList/v4/internal/conf.GitCommi
 ldflags="$ldflags -X 'github.com/OpenListTeam/OpenList/v4/internal/conf.Version=$version'"
 ldflags="$ldflags -X 'github.com/OpenListTeam/OpenList/v4/internal/conf.WebVersion=$webVersion'"
 
-# First check if we're in the right place
+# Find bindable package directory
 echo "Starting Android build from: $(pwd)"
 
-# For Android, we need to find the bindable package directory, not just go.mod
-# The original approach was correct - look for openlistlib directory
 if [ -d ../openlistlib ]; then
     echo "Found openlistlib directory, using that for Android build"
-    cd ../openlistlib || exit
+    cd ../openlistlib
 else
     echo "Searching for bindable package directory..."
-    cd ../ || exit
-    
-    # Look for directories that might contain bindable packages
+    cd ..
+
     if [ -d openlistlib ]; then
-        echo "Found openlistlib in current directory"
-        cd openlistlib || exit
+        cd openlistlib
     elif [ -d cmd/openlistlib ]; then
-        echo "Found openlistlib in cmd directory"
-        cd cmd/openlistlib || exit
+        cd cmd/openlistlib
     else
-        echo "Error: Cannot find openlistlib directory for Android binding"
-        echo "Current directory: $(pwd)"
-        echo "Directory contents:"
+        echo "Error: Cannot find openlistlib directory"
         ls -la
-        echo "Looking for Go files that might be bindable..."
-        find . -name "*.go" -type f | head -10
         exit 1
     fi
 fi
@@ -54,20 +47,47 @@ fi
 echo "Current directory: $(pwd)"
 echo "Building OpenList for Android..."
 
-# Check if this directory has Go files suitable for binding
-if ! ls *.go >/dev/null 2>&1; then
-    echo "Warning: No Go files found in current directory"
-    echo "Directory contents:"
+if ! compgen -G "*.go" > /dev/null; then
+    echo "Error: No Go files found in bindable directory"
     ls -la
+    exit 1
 fi
 
-if [ "$1" == "debug" ]; then
-  gomobile bind -ldflags "$ldflags" -v -androidapi 19 -target="android/arm64"
+# Build Android bindings
+if [[ "${1:-}" == "debug" ]]; then
+    gomobile bind \
+        -ldflags "$ldflags" \
+        -glflags="-mod=mod" \
+        -v \
+        -androidapi 19 \
+        -target="android/arm64"
 else
-  gomobile bind -ldflags "$ldflags" -v -androidapi 19
+    gomobile bind \
+        -ldflags "$ldflags" \
+        -glflags="-mod=mod" \
+        -v \
+        -androidapi 19
 fi
 
-echo "Moving aar and jar files to android/app/libs"
+# Move generated artifacts
+echo "Moving AAR and JAR files to android/app/libs"
+
+shopt -s nullglob
+
+aar_files=(./*.aar)
+jar_files=(./*.jar)
+
+if (( ${#aar_files[@]} == 0 )); then
+    echo "Error: gomobile completed without generating an AAR file"
+    exit 1
+fi
+
 mkdir -p ../../android/app/libs
-mv -f ./*.aar ../../android/app/libs
-mv -f ./*.jar ../../android/app/libs
+
+mv -f "${aar_files[@]}" ../../android/app/libs/
+
+if (( ${#jar_files[@]} > 0 )); then
+    mv -f "${jar_files[@]}" ../../android/app/libs/
+fi
+
+echo "Android bindings generated successfully"
