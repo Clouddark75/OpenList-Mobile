@@ -80,6 +80,39 @@ else
     echo "No vendor directory found."
 fi
 
+# Diagnose gomobile module discovery
+echo "Diagnosing Go module discovery for Android..."
+
+echo "Go version:"
+go version
+
+echo "Go module:"
+go env GOMOD
+
+echo "Go environment:"
+go env GOFLAGS GOWORK GOPROXY
+
+for arch in arm arm64 386 amd64; do
+    echo "Checking module graph for android/$arch..."
+
+    if ! GOOS=android GOARCH="$arch" CGO_ENABLED=1 \
+        go list -m -json -tags=android all \
+        > "/tmp/gomobile-modules-$arch.json"; then
+        echo "ERROR: go list failed for android/$arch"
+        exit 1
+    fi
+
+    if ! grep -q '"Path":' "/tmp/gomobile-modules-$arch.json"; then
+        echo "ERROR: No module paths found for android/$arch"
+        cat "/tmp/gomobile-modules-$arch.json"
+        exit 1
+    fi
+
+    echo "Module graph OK for android/$arch"
+done
+
+echo "Android module discovery passed."
+
 # Build Android bindings
 if [[ "${1:-}" == "debug" ]]; then
     gomobile bind \
