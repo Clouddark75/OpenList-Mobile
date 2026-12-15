@@ -12,31 +12,47 @@ fetch_release_info() {
     local proxy_url="https://ghproxy.lvedong.eu.org/https://api.github.com/repos/Clouddark75/OpenList-Frontend/releases/latest"
     
     # First try direct API
+
+fetch_release_info() {
+    local api_url="https://api.github.com/repos/Clouddark75/OpenList-Frontend/releases/latest"
+    local attempt=1
+    local max_attempts=3
+    local http_code
+
     echo "Trying direct GitHub API..."
-    while [ $attempt -le $max_attempts ]; do
+
+    while [ "$attempt" -le "$max_attempts" ]; do
         echo "Direct API attempt $attempt/$max_attempts..."
-        
-        RELEASE_INFO=$(curl -fsSL --max-time 10 \
-            -H "Accept: application/vnd.github.v3+json" \
-            "$api_url" 2>/dev/null)
-        
-        local curl_exit_code=$?
-        
-        if [ $curl_exit_code -eq 0 ] && [ -n "$RELEASE_INFO" ]; then
-            echo "Successfully fetched release info via direct API on attempt $attempt"
+
+        http_code=$(curl -sSL --max-time 20 \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            -o /tmp/openlist-release-response.json \
+            -w "%{http_code}" \
+            "$api_url") || http_code="000"
+
+        if [ "$http_code" = "200" ] &&
+            jq -e '.assets | type == "array"' \
+            /tmp/openlist-release-response.json >/dev/null 2>&1; then
+            RELEASE_INFO=$(cat /tmp/openlist-release-response.json)
+            echo "Successfully fetched release information."
             return 0
-        else
-            echo "Direct API attempt $attempt failed (exit code: $curl_exit_code)"
-            if [ $attempt -lt $max_attempts ]; then
-                echo "Waiting 3 seconds before retry..."
-                sleep 3
-            fi
         fi
-        
+
+        echo "GitHub API returned HTTP $http_code"
+        cat /tmp/openlist-release-response.json 2>/dev/null || true
+        echo
+
+        if [ "$attempt" -lt "$max_attempts" ]; then
+            sleep 3
+        fi
+
         attempt=$((attempt + 1))
     done
-    
-    echo "Direct API failed after $max_attempts attempts, trying proxy..."
+
+    echo "GitHub API request failed."
+    return 1
+}
     
     # Try proxy API
     attempt=1
