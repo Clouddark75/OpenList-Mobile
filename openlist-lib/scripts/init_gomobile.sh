@@ -1,43 +1,38 @@
+
 #!/bin/bash
+set -euo pipefail
+
+GOMOBILE_VERSION="v0.0.0-20260709172247-6129f5bee9d5"
 
 echo "Installing gomobile and dependencies..."
+echo "Using golang.org/x/mobile ${GOMOBILE_VERSION}"
 
 # Install gomobile command
 echo "Installing gomobile command..."
-go install golang.org/x/mobile/cmd/gomobile@latest || {
-    echo "Failed to install gomobile"
-    exit 1
-}
+go install golang.org/x/mobile/cmd/gomobile@"${GOMOBILE_VERSION}"
 
-# Install gobind command (needed for iOS)
+# Install gobind command
 echo "Installing gobind command..."
-go install golang.org/x/mobile/cmd/gobind@latest || {
-    echo "Failed to install gobind"
-    exit 1
-}
-
-# Install bind packages
-echo "Installing bind packages..."
-go get golang.org/x/mobile/bind@latest || {
-    echo "Failed to install golang.org/x/mobile/bind"
-    exit 1
-}
-
-go get golang.org/x/mobile/bind/objc@latest || {
-    echo "Failed to install golang.org/x/mobile/bind/objc"
-    exit 1
-}
+go install golang.org/x/mobile/cmd/gobind@"${GOMOBILE_VERSION}"
 
 # Initialize gomobile
 echo "Initializing gomobile..."
-gomobile init || {
-    echo "Failed to initialize gomobile"
-    exit 1
-}
+gomobile init
 
 echo "Gomobile initialization completed successfully"
 
 # Verify installation
 echo "Verifying installation..."
-echo "gomobile version: $(gomobile version 2>/dev/null || echo 'version command failed')"
-echo "gobind available: $(command -v gobind >/dev/null && echo 'yes' || echo 'no')"
+
+if gomobile version; then
+    echo "gomobile verification completed"
+else
+    echo "Warning: gomobile version information unavailable"
+fi
+
+if ! command -v gobind >/dev/null 2>&1; then
+    echo "Error: gobind is not available"
+    exit 1
+fi
+
+echo "gobind available: yes"
