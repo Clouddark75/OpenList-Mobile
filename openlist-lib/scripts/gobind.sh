@@ -49,10 +49,35 @@ fi
 echo "Current directory: $(pwd)"
 echo "Building OpenList for Android..."
 
+# Check for Go source files
 if ! compgen -G "*.go" > /dev/null; then
     echo "Error: No Go files found in current directory"
     ls -la
     exit 1
+fi
+
+# Temporarily disable vendoring for gomobile
+vendor_backup=""
+
+restore_vendor() {
+    if [[ -n "$vendor_backup" && -d "$vendor_backup" ]]; then
+        echo "Restoring vendor directory..."
+        mv "$vendor_backup" ../vendor
+        vendor_backup=""
+    fi
+}
+
+trap restore_vendor EXIT
+
+if [ -d ../vendor ]; then
+    vendor_backup="../vendor.gomobile-backup.$$"
+
+    echo "Vendor directory found."
+    echo "Temporarily moving vendor directory to avoid gomobile module issue..."
+
+    mv ../vendor "$vendor_backup"
+else
+    echo "No vendor directory found."
 fi
 
 # Build Android bindings
@@ -68,6 +93,10 @@ else
         -v \
         -androidapi 19
 fi
+
+# Restore vendor before finishing
+restore_vendor
+trap - EXIT
 
 # Move generated artifacts
 echo "Moving AAR and JAR files to android/app/libs"
