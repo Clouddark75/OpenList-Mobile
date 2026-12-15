@@ -23,9 +23,9 @@ ldflags="$ldflags -X 'github.com/OpenListTeam/OpenList/v4/internal/conf.GitCommi
 ldflags="$ldflags -X 'github.com/OpenListTeam/OpenList/v4/internal/conf.Version=$version'"
 ldflags="$ldflags -X 'github.com/OpenListTeam/OpenList/v4/internal/conf.WebVersion=$webVersion'"
 
-# Find bindable package directory
 echo "Starting Android build from: $(pwd)"
 
+# Find bindable package directory
 if [ -d ../openlistlib ]; then
     echo "Found openlistlib directory, using that for Android build"
     cd ../openlistlib
@@ -34,10 +34,8 @@ else
     cd ../
 
     if [ -d openlistlib ]; then
-        echo "Found openlistlib in current directory"
         cd openlistlib
     elif [ -d cmd/openlistlib ]; then
-        echo "Found openlistlib in cmd directory"
         cd cmd/openlistlib
     else
         echo "Error: Cannot find openlistlib directory"
@@ -51,7 +49,6 @@ fi
 echo "Current directory: $(pwd)"
 echo "Building OpenList for Android..."
 
-# Check for Go source files
 if ! compgen -G "*.go" > /dev/null; then
     echo "Error: No Go files found in current directory"
     ls -la
