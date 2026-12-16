@@ -34,8 +34,6 @@ import org.json.JSONObject
 import java.util.ArrayDeque
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
-import java.util.concurrent.ScheduledFuture
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import com.openlist.mobile.server.ServerProtocol as P
 
@@ -67,7 +65,6 @@ class OpenListService : Service(), OpenList.Listener, Logger.Listener {
         const val FOREGROUND_ID = 5224
         private const val MAX_LOGS = 300
         private const val MAX_LOG_LENGTH = 1000
-        private const val DB_SYNC_INTERVAL_MIN = 5L
 
         /** Core state; only meaningful inside the `:server` process. */
         @Volatile
@@ -104,7 +101,6 @@ class OpenListService : Service(), OpenList.Listener, Logger.Listener {
     private var inForeground = false
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
-    private var dbSyncTask: ScheduledFuture<*>? = null
 
     override fun onBind(intent: Intent?): IBinder = messenger.binder
 
@@ -216,7 +212,6 @@ class OpenListService : Service(), OpenList.Listener, Logger.Listener {
             runningMode = mode
             ServerSettings.update { it.copy(wasRunning = true) }
             applyLocks()
-            scheduleDbSync()
             Log.i(TAG, "Core started, mode=$mode")
         } catch (t: Throwable) {
             Log.e(TAG, "Failed to start core", t)
@@ -227,7 +222,6 @@ class OpenListService : Service(), OpenList.Listener, Logger.Listener {
                 runningMode = mode
                 ServerSettings.update { it.copy(wasRunning = true) }
                 applyLocks()
-                scheduleDbSync()
             } else {
                 markStopped()
                 ServerSettings.update { it.copy(wasRunning = false) }
@@ -253,8 +247,7 @@ class OpenListService : Service(), OpenList.Listener, Logger.Listener {
     }
 
     private fun doStop(): Boolean {
-        dbSyncTask?.cancel(false)
-        if (OpenList.isRunning()) OpenList.forceDatabaseSync()
+        // The only stop-time DB sync is the WAL checkpoint inside openlistlib.Shutdown().
         OpenList.shutdown()
         if (OpenList.isRunning()) {
             lastError = getString(R.string.shutdown_failed)
@@ -262,7 +255,6 @@ class OpenListService : Service(), OpenList.Listener, Logger.Listener {
             runningMode = runningMode ?: ServerSettings.get().mode
             ServerSettings.update { it.copy(wasRunning = true) }
             applyLocks()
-            scheduleDbSync()
             return false
         }
         markStopped()
@@ -291,8 +283,6 @@ class OpenListService : Service(), OpenList.Listener, Logger.Listener {
     private fun markStopped() {
         isRunning = false
         runningMode = null
-        dbSyncTask?.cancel(false)
-        dbSyncTask = null
         releaseLocks()
     }
 
@@ -342,13 +332,6 @@ class OpenListService : Service(), OpenList.Listener, Logger.Listener {
         runCatching { wifiLock?.takeIf { it.isHeld }?.release() }
         wakeLock = null
         wifiLock = null
-    }
-
-    private fun scheduleDbSync() {
-        dbSyncTask?.cancel(false)
-        dbSyncTask = core.scheduleWithFixedDelay({
-            if (isRunning && OpenList.isRunning()) OpenList.forceDatabaseSync()
-        }, DB_SYNC_INTERVAL_MIN, DB_SYNC_INTERVAL_MIN, TimeUnit.MINUTES)
     }
 
     // ---- Status ----
@@ -524,7 +507,6 @@ class OpenListService : Service(), OpenList.Listener, Logger.Listener {
                 OpenList.securityReport(ServerSettings.normalizeMode(data.getString(P.KEY_MODE)))
             }
 
-            P.MSG_SYNC_DB -> runOnCore { if (isRunning) OpenList.forceDatabaseSync() }
             P.MSG_REFRESH_SETTINGS -> runOnCore {
                 applyLocks()
                 publishStatus()
