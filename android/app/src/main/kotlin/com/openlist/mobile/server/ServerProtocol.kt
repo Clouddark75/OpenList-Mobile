@@ -15,7 +15,7 @@ object ServerProtocol {
     const val MSG_GET_TOKEN = 8
     const val MSG_GET_RUNTIME = 9
     const val MSG_GET_SECURITY = 10
-    const val MSG_SYNC_DB = 11
+    // 11 was MSG_SYNC_DB (removed); do not reuse the id.
     const val MSG_REFRESH_SETTINGS = 12
     const val MSG_REPLY = 100
 
