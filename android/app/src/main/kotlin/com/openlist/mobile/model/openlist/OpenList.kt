@@ -149,6 +149,10 @@ object OpenList : Event, LogCallback {
                 return
             }
             
+            // The only start-time DB sync: checkpoint leftover WAL from a previous
+            // run before serving. No syncs happen while the server is running.
+            forceDatabaseSync()
+
             Log.d(TAG, "Starting OpenList...")
             Openlistlib.startWithOptions(JSONObject().put("mode", mode).toString())
             
