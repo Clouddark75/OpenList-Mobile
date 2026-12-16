@@ -1,7 +1,6 @@
 package com.openlist.mobile
 
 import android.os.Bundle
-import android.util.Log
 import com.openlist.mobile.bridge.AndroidBridge
 import com.openlist.mobile.bridge.AppConfigBridge
 import com.openlist.mobile.bridge.BackgroundBridge
@@ -18,10 +17,6 @@ import io.flutter.plugins.GeneratedPluginRegistrant
 import com.openlist.mobile.server.ServerProtocol as P
 
 class MainActivity : FlutterActivity() {
-    companion object {
-        private const val TAG = "MainActivity"
-    }
-
     private var mEvent: GeneratedApi.Event? = null
     private var uploadBridge: UploadBridge? = null
     private var downloadStorageBridge: DownloadStorageBridge? = null
@@ -73,14 +68,10 @@ class MainActivity : FlutterActivity() {
         super.onActivityResult(requestCode, resultCode, data)
     }
 
-    override fun onStop() {
-        super.onStop()
-        // Flush SQLite WAL while the UI is hidden; the server keeps running.
-        triggerDatabaseSync("onStop")
-    }
-
+    // No database sync from the Activity lifecycle (onPause/onStop/onTrimMemory/
+    // onDestroy): it caused excessive syncs on every app switch or screen lock.
+    // The WAL checkpoint is owned by OpenListService (periodic task + doStop()).
     override fun onDestroy() {
-        triggerDatabaseSync("onDestroy")
         ServerClient.removeListener(serverListener)
         mEvent = null
         // Upload work keeps running; only this engine's observers are dropped.
@@ -91,12 +82,5 @@ class MainActivity : FlutterActivity() {
         // Unbinding does not stop a started server; it only drops the UI link.
         if (isFinishing) ServerClient.unbind()
         super.onDestroy()
-    }
-
-    private fun triggerDatabaseSync(reason: String) {
-        if (ServerClient.lastStatus.getBoolean(P.KEY_RUNNING)) {
-            Log.d(TAG, "Requesting database sync: $reason")
-            ServerClient.notify(P.MSG_SYNC_DB)
-        }
     }
 }
