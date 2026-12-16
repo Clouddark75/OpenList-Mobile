@@ -11,6 +11,7 @@ jobs:
     name: Get OpenList Version Information
     runs-on: ubuntu-latest
     outputs:
+      go_version: ${{ steps.openlist_version.outputs.go_version }}
       version_name: ${{ steps.generate.outputs.version_name }}
       openlist_version: ${{ steps.openlist_version.outputs.openlist_version }}
       openlist_git_commit: ${{ steps.openlist_version.outputs.openlist_git_commit }}
@@ -57,19 +58,77 @@ jobs:
           # Build timestamp
           OPENLIST_BUILT_AT=$(date +'%F %T %z')
           
+          OPENLIST_GO_VERSION=$(curl -fsSL https://raw.githubusercontent.com/OpenListTeam/OpenList/main/.github/workflows/release.yml | sed -nE "s/^[[:space:]]*go-version:[[:space:]]*['\"]?([^'\"[:space:]]+)['\"]?[[:space:]]*$/\1/p" | head -n 1)
+          if [ -z "$OPENLIST_GO_VERSION" ]; then
+            echo "Failed to read Go version from OpenList release workflow" >&2
+            exit 1
+          fi
+          echo "go_version=${OPENLIST_GO_VERSION}" >> $GITHUB_OUTPUT
+
           echo "openlist_version=${OPENLIST_VERSION}" >> $GITHUB_OUTPUT
           echo "openlist_git_commit=${OPENLIST_GIT_COMMIT}" >> $GITHUB_OUTPUT
           echo "openlist_web_version=${OPENLIST_WEB_VERSION}" >> $GITHUB_OUTPUT
           echo "openlist_built_at=${OPENLIST_BUILT_AT}" >> $GITHUB_OUTPUT
 
-  # Build the gomobile bindings from this checkout so the release links
-  # against the openlistlib API of the same commit.
+  # Built on every run from the current openlist-lib and the OpenList fork cloned by
+  # init_openlist.sh, so changes made to OpenList itself are always picked up.
   libs:
-    name: Build OpenList Libraries
-    uses: ./.github/workflows/build_openlist.yaml
-    # Releases always build and test the bindings from scratch.
-    with:
-      use_cache: false
+    name: Build OpenList Android AAR
+    needs: [version]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+
+      - name: Download OpenList Source Code
+        run: |
+          cd $GITHUB_WORKSPACE/openlist-lib/scripts
+          chmod +x *.sh
+          ./init_openlist.sh
+          ./init_web.sh
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version: ${{ needs.version.outputs.go_version }}
+
+      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: nttld/setup-ndk@v1
+        id: setup-ndk
+        with:
+          ndk-version: r28c
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
+
+      # Tests run after init_gomobile.sh because its `go get` calls resolve
+      # the go.mod edits made by init_openlist.sh; before that go.mod is stale.
+      - name: Test and Build OpenList Android AAR
+        run: |
+          cd $GITHUB_WORKSPACE/openlist-lib/scripts
+          chmod +x *.sh
+          ./init_gomobile.sh
+          (cd .. && go test -count=1 ./openlistlib/...)
+          ./gobind.sh
+        env:
+          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+          OPENLIST_VERSION: ${{ needs.version.outputs.openlist_version }}
+          OPENLIST_WEB_VERSION: ${{ needs.version.outputs.openlist_web_version }}
+          OPENLIST_BUILT_AT: ${{ needs.version.outputs.openlist_built_at }}
+          OPENLIST_GIT_COMMIT: ${{ needs.version.outputs.openlist_git_commit }}
+          OPENLIST_GIT_AUTHOR: The OpenList Projects Contributors <noreply@oplist.org>
+
+      - name: Upload OpenList Android AAR
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        with:
+          name: "openlist-android-aar"
+          path: "${{ github.workspace }}/android/app/libs/*.aar"
+          retention-days: 50
 
   android:
     name: Build OpenList Android APK
@@ -130,53 +189,9 @@ jobs:
           name: "android-release-files"
           path: "${{ env.output }}/*.apk"
 
-  # ios:
-  #   name: Build OpenList iOS App
-  #   needs: [version]
-  #   runs-on: macos-latest
-  #   env:
-  #     output: "${{ github.workspace }}/build/ios/ipa"
-  #   steps:
-  #      - uses: actions/checkout@v3
-  #        with:
-  #          fetch-depth: 0
-  #
-  #      - name: Download OpenList iOS Framework from latest build
-  #        uses: dawidd6/action-download-artifact@v6
-  #        with:
-  #          workflow: sync_openlist.yaml
-  #          name: openlist-ios-xcframework
-  #          path: ${{ github.workspace }}/ios/Frameworks/
-  #          check_artifacts: true
-  #          search_artifacts: true
-
-  #     - uses: subosito/flutter-action@v2
-  #       with:
-  #         flutter-version: '3.32.7'
-
-  #     - name: Build iOS App
-  #       env:
-  #         BUILD_VERSION_NAME: ${{ needs.version.outputs.version_name }}
-  #       run: |
-  #         flutter build ios --release --no-codesign
-
-  #     - name: Create IPA
-  #       run: |
-  #         mkdir -p ${{ env.output }}
-  #         cd build/ios/iphoneos
-  #         mkdir Payload
-  #         cp -r Runner.app Payload/
-  #         zip -r ${{ env.output }}/OpenList-Mobile.ipa Payload/
-
-  #     - name: Upload iOS IPA for Release
-  #       uses: actions/upload-artifact@v4
-  #       with:
-  #         name: "ios-release-files"
-  #         path: "${{ env.output }}/OpenList-Mobile.ipa"
-
   release:
     name: Create GitHub Release
-    needs: [version, android] # Add ios when iOS build is enabled: [version, android, ios]
+    needs: [version, android]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -226,12 +241,6 @@ jobs:
         with:
           name: android-release-files
           path: release_files/
-
-      # - name: Download iOS artifacts
-      #   uses: actions/download-artifact@v4
-      #   with:
-      #     name: ios-release-files
-      #     path: release_files/
 
       - uses: softprops/action-gh-release@v1
         with:
