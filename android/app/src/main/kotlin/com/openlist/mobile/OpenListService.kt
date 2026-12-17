@@ -23,6 +23,7 @@ import android.os.Process
 import android.os.RemoteException
 import android.util.Log
 import androidx.localbroadcastmanager.content.LocalBroadcastManager
+import com.openlist.mobile.model.openlist.CmdLogFile
 import com.openlist.mobile.model.openlist.Logger
 import com.openlist.mobile.model.openlist.OpenList
 import com.openlist.mobile.model.openlist.OpenListConfigManager
@@ -139,7 +140,16 @@ class OpenListService : Service(), OpenList.Listener, Logger.Listener {
         OpenList.removeListener(this)
         Logger.removeListener(this)
         // Keep wasRunning so a system kill restores the server on restart.
-        runCatching { core.execute { if (isRunning || OpenList.isRunning()) doStop() } }
+        // Close the cmd log only after doStop() so the shutdown lines are written.
+        runCatching {
+            core.execute {
+                try {
+                    if (isRunning || OpenList.isRunning()) doStop()
+                } finally {
+                    CmdLogFile.close()
+                }
+            }
+        }.onFailure { CmdLogFile.close() }
         core.shutdown()
         main.removeCallbacksAndMessages(null)
         clients.clear()
@@ -205,6 +215,7 @@ class OpenListService : Service(), OpenList.Listener, Logger.Listener {
     private fun doStart() {
         if (isRunning && OpenList.isRunning()) return
         val mode = ServerSettings.get().mode
+        CmdLogFile.open(OpenList.dataDir)
         try {
             OpenList.startup(mode)
             if (!OpenList.isRunning()) error(lastError ?: "core did not start")
