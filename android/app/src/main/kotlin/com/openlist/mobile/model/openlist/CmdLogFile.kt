@@ -73,6 +73,7 @@ object CmdLogFile {
             target.mkdirs()
             file = File(target, FILE_NAME)
             writer = openWriter(file)
+            Log.i(TAG, "writing to ${file.absolutePath}")
             while (true) {
                 var line: String? = queue.take()
                 var stop = false
