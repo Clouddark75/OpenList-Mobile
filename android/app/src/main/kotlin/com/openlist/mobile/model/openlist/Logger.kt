@@ -1,7 +1,8 @@
 package com.openlist.mobile.model.openlist
 
 object Logger {
-    private var listeners = mutableListOf<Listener>()
+    // Copy-on-write: Go log callbacks iterate while listeners are added/removed.
+    private val listeners = java.util.concurrent.CopyOnWriteArrayList<Listener>()
 
     fun addListener(listener: Listener) {
         listeners.add(listener)
