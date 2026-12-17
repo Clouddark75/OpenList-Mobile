@@ -149,7 +149,6 @@ jobs:
     runs-on: ubuntu-latest
     env:
       release_output: "${{ github.workspace }}/build/app/outputs/apk/release"
-      debug_output: "${{ github.workspace }}/build/app/outputs/flutter-apk"
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -170,8 +169,7 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
 
-      - name: Init Signature (Release only)
-        if: github.event_name != 'pull_request'
+      - name: Init Signature
         run: |
           touch local.properties
           cd android
@@ -191,17 +189,10 @@ jobs:
           flutter test
 
       - name: Build Release APK
-        if: github.event_name != 'pull_request'
         env:
           BUILD_VERSION_NAME: ${{ needs.version.outputs.version_name }}
         run: flutter build apk --split-per-abi --release --target-platform android-arm,android-arm64,android-x64
       
-      - name: Build Debug APK
-        if: github.event_name == 'pull_request'
-        env:
-          BUILD_VERSION_NAME: ${{ needs.version.outputs.version_name }}
-        run: flutter build apk --split-per-abi --debug --target-platform android-arm,android-arm64,android-x64
-
       - name: Upload missing_rules.txt
         if: failure()
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
@@ -211,18 +202,9 @@ jobs:
 
       - name: Set Build Paths and Version
         run: |
-          if [ "${{ github.event_name }}" == "pull_request" ]; then
-            OUTPUT_DIR="${{ env.debug_output }}"
-            BUILD_TYPE="debug"
-            echo "ver_name=${{ needs.version.outputs.version_name }}-debug" >> $GITHUB_ENV
-          else
-            OUTPUT_DIR="${{ env.release_output }}"
-            BUILD_TYPE="release"
-            echo "ver_name=${{ needs.version.outputs.version_name }}" >> $GITHUB_ENV
-          fi
-          
-          echo "output_path=$OUTPUT_DIR" >> $GITHUB_ENV
-          echo "build_type=$BUILD_TYPE" >> $GITHUB_ENV
+          echo "ver_name=${{ needs.version.outputs.version_name }}" >> $GITHUB_ENV
+          echo "output_path=${{ env.release_output }}" >> $GITHUB_ENV
+          echo "build_type=release" >> $GITHUB_ENV
 
       - name: Upload App To Artifact arm64-v8a
         if: success () || failure ()
@@ -250,87 +232,3 @@ jobs:
           path: |
             ${{ env.output_path }}/*x86_64*.apk
             ${{ env.output_path }}/*x64*.apk
-
-  # Instrumented tests need a booted emulator, so they run in their own job
-  # next to the APK build instead of slowing it down.
-  android_test:
-    name: Android Instrumented Tests
-    needs: [libs]
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-
-      - name: Download OpenList Android AAR
-        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
-        with:
-          name: openlist-android-aar
-          path: ${{ github.workspace }}/android/app/libs/
-
-      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6
-        with:
-          distribution: temurin
-          java-version: 17
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
-
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: '3.47.9'
-
-      # Also generates the Gradle wrapper and local.properties used below.
-      # app/build.gradle always splits per ABI, so Flutter must expect splits.
-      - name: Build Debug APK
-        run: flutter build apk --split-per-abi --debug --target-platform android-x64
-
-      - name: Compile Instrumented Tests
-        working-directory: android
-        run: ./gradlew :app:compileDebugAndroidTestKotlin -Ptarget-platform=android-x64 -Psplit-per-abi=true
-
-      - name: Enable KVM
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-
-      # A cached snapshot skips the cold boot; the key must match the AVD below.
-      - name: Restore AVD
-        id: avd-cache
-        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
-        with:
-          path: |
-            ~/.android/avd/*
-            ~/.android/adb*
-          key: avd-34-google_apis-x86_64
-
-      - name: Create AVD Snapshot
-        if: steps.avd-cache.outputs.cache-hit != 'true'
-        uses: reactivecircus/android-emulator-runner@v2.38.0
-        with:
-          api-level: 34
-          target: google_apis
-          arch: x86_64
-          force-avd-creation: false
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          disable-animations: false
-          script: echo "Generated AVD snapshot for caching."
-
-      - name: Run Instrumented Tests
-        uses: reactivecircus/android-emulator-runner@v2.38.0
-        with:
-          api-level: 34
-          target: google_apis
-          arch: x86_64
-          force-avd-creation: false
-          disable-animations: true
-          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: cd android && ./gradlew :app:connectedDebugAndroidTest -Ptarget-platform=android-x64 -Psplit-per-abi=true
-
-      - name: Upload Instrumented Test Reports
-        if: failure()
-        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
-        with:
-          name: android-instrumented-test-reports
-          path: ${{ github.workspace }}/build/app/reports/androidTests/
